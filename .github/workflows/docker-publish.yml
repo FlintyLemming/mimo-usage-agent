@@ -1,14 +1,14 @@
 name: Build and Publish Docker Image
 
+# Builds multi-arch images and publishes to GHCR ONLY when a version tag
+# (v1.2.3) is pushed. The image is tagged with the version number.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
-  # Repo owner is always lowercase; image name matches the GitHub repo name.
   IMAGE_NAME: ghcr.io/${{ github.repository }}
 
 
@@ -41,12 +41,12 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
+          # tag v1.2.3 -> image tags 1.2.3, 1.2, 1, latest
           tags: |
-            type=ref,event=branch
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest
 
       - name: Build and push (multi-arch)
         uses: docker/build-push-action@v6
