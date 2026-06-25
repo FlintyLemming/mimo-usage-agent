@@ -1,0 +1,11 @@
+services:
+  mimo-agent:
+    build: .
+    volumes:
+      - ./profile:/app/profile
+    environment:
+      - PUSH_TARGET_URL=http://ai-plan-insight:8000/api/push/mimo
+      - FETCH_INTERVAL=30
+      - SESSION_REFRESH_INTERVAL=10800
+      - LOG_LEVEL=INFO
+    restart: unless-stopped
