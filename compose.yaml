@@ -1,6 +1,11 @@
 services:
   mimo-agent:
     build: .
+    # First time: use "--setup" to login via noVNC browser
+    # After login: change to "--run" for headless operation
+    command: ["--setup"]
+    ports:
+      - "6080:6080"  # noVNC web UI
     volumes:
       - ./profile:/app/profile
     environment:
