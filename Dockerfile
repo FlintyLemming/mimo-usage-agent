@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 # Install Xvfb, noVNC, and Chromium dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    xvfb x11vnc novnc websockify \
+    xvfb x11vnc novnc websockify procps xauth \
     fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 

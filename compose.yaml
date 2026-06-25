@@ -1,14 +1,13 @@
 services:
   mimo-agent:
     build: .
-    # First time: use "--setup" to login via noVNC browser
-    # After login: change to "--run" for headless operation
-    command: ["--setup"]
     ports:
-      - "6080:6080"  # noVNC web UI
+      - "6080:6080"
     volumes:
       - ./profile:/app/profile
+    shm_size: '2gb'
     environment:
+      - DISPLAY=:99
       - PUSH_TARGET_URL=http://ai-plan-insight:8000/api/push/mimo
       - FETCH_INTERVAL=30
       - SESSION_REFRESH_INTERVAL=10800

@@ -1,11 +1,10 @@
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 from mimo_agent.fetcher import MimoFetcher, FetchResult
 
 
 @pytest.fixture
 def mock_context():
-    """Create a mock Playwright browser context."""
     ctx = AsyncMock()
     return ctx
 
@@ -20,7 +19,6 @@ def fetcher(mock_context):
 
 
 def test_fetch_result_success():
-    """FetchResult should represent a successful fetch."""
     result = FetchResult(
         usage_data={"data": {"usage": {}}},
         detail_data={"data": {}},
@@ -31,14 +29,12 @@ def test_fetch_result_success():
 
 
 def test_fetch_result_failure():
-    """FetchResult should represent a failed fetch."""
     result = FetchResult(success=False, error="HTTP 401")
     assert result.success is False
     assert result.error == "HTTP 401"
 
 
 def test_build_payload():
-    """_build_payload should parse MiMo API response into push payload."""
     usage_data = {
         "code": 0,
         "data": {
@@ -66,34 +62,62 @@ def test_build_payload():
 
 
 @pytest.mark.asyncio
-async def test_fetch_data_returns_fetch_result(fetcher, mock_context):
-    """fetch_data should return a FetchResult."""
-    usage_resp = AsyncMock()
-    usage_resp.status = 200
-    usage_resp.json = AsyncMock(return_value={
-        "code": 0,
-        "data": {"usage": {"items": [{"name": "plan_total_token", "used": 0, "limit": 0}]}},
-    })
+async def test_fetch_data_intercepts_responses(fetcher, mock_context):
+    """fetch_data should navigate to console and intercept API responses."""
+    import asyncio
 
-    detail_resp = AsyncMock()
-    detail_resp.status = 200
-    detail_resp.json = AsyncMock(return_value={"code": 0, "data": {"planName": "Test"}})
+    mock_page = AsyncMock()
+    mock_page.url = "https://platform.xiaomimimo.com/console/plan-manage"
 
-    mock_context.request.get = AsyncMock(side_effect=[usage_resp, detail_resp])
+    # Simulate response events being captured
+    captured_handlers = {}
+
+    def on_response(event, handler):
+        captured_handlers[event] = handler
+
+    def remove_listener(event, handler):
+        pass
+
+    mock_page.on = on_response
+    mock_page.remove_listener = remove_listener
+    mock_page.close = AsyncMock()
+
+    # Make goto trigger the response handlers with mock data
+    async def fake_goto(*args, **kwargs):
+        handler = captured_handlers.get("response")
+        if handler:
+            usage_resp = AsyncMock()
+            usage_resp.url = "https://platform.xiaomimimo.com/api/v1/tokenPlan/usage"
+            usage_resp.status = 200
+            usage_resp.json = AsyncMock(return_value={"code": 0, "data": {"usage": {"items": []}}})
+
+            detail_resp = AsyncMock()
+            detail_resp.url = "https://platform.xiaomimimo.com/api/v1/tokenPlan/detail"
+            detail_resp.status = 200
+            detail_resp.json = AsyncMock(return_value={"code": 0, "data": {"planName": "Test"}})
+
+            await handler(usage_resp)
+            await handler(detail_resp)
+
+    mock_page.goto = fake_goto
+    mock_context.new_page = AsyncMock(return_value=mock_page)
 
     result = await fetcher.fetch_data()
-    assert isinstance(result, FetchResult)
     assert result.success is True
+    assert result.usage_data is not None
+    assert result.detail_data is not None
 
 
 @pytest.mark.asyncio
-async def test_fetch_data_handles_401(fetcher, mock_context):
-    """fetch_data should detect 401 and return failure."""
-    resp = AsyncMock()
-    resp.status = 401
-
-    mock_context.request.get = AsyncMock(return_value=resp)
+async def test_fetch_data_detects_login_redirect(fetcher, mock_context):
+    """fetch_data should detect redirect to login page."""
+    mock_page = AsyncMock()
+    mock_page.url = "https://account.xiaomi.com/pass/login?..."
+    mock_page.on = MagicMock()
+    mock_page.remove_listener = MagicMock()
+    mock_page.close = AsyncMock()
+    mock_context.new_page = AsyncMock(return_value=mock_page)
 
     result = await fetcher.fetch_data()
     assert result.success is False
-    assert "401" in result.error
+    assert "login" in result.error.lower() or "expired" in result.error.lower()

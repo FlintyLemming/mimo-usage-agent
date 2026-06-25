@@ -1,5 +1,6 @@
+import asyncio
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import httpx
 from playwright.async_api import BrowserContext
@@ -27,32 +28,67 @@ class MimoFetcher:
         self._push_url = push_url
 
     async def fetch_data(self) -> FetchResult:
-        """Fetch usage and detail data from MiMo API using browser session."""
-        usage_url = f"{self._platform_url}/api/v1/tokenPlan/usage"
-        detail_url = f"{self._platform_url}/api/v1/tokenPlan/detail"
+        """Fetch data by navigating to the console page and intercepting API responses."""
+        page = await self._context.new_page()
+        captured: dict[str, dict] = {}
+
+        async def on_response(response):
+            url = response.url
+            status = response.status
+            if "/api/" in url:
+                logger.debug("API response: %s %d", url, status)
+            if "/api/v1/tokenPlan/usage" in url and status == 200:
+                try:
+                    captured["usage"] = await response.json()
+                    logger.info("Captured usage data")
+                except Exception as e:
+                    logger.warning("Failed to parse usage response: %s", e)
+            elif "/api/v1/tokenPlan/detail" in url and status == 200:
+                try:
+                    captured["detail"] = await response.json()
+                    logger.info("Captured detail data")
+                except Exception as e:
+                    logger.warning("Failed to parse detail response: %s", e)
+
+        page.on("response", on_response)
 
         try:
-            usage_resp, detail_resp = await self._context.request.get(
-                usage_url
-            ), await self._context.request.get(detail_url)
+            await page.goto(
+                f"{self._platform_url}/console/plan-manage",
+                wait_until="domcontentloaded",
+                timeout=30000,
+            )
 
-            if usage_resp.status == 401 or detail_resp.status == 401:
-                return FetchResult(success=False, error="HTTP 401 — session expired")
+            # Check if we got redirected to login
+            if "/login" in page.url or "account.xiaomi.com" in page.url:
+                return FetchResult(success=False, error="Session expired — redirected to login")
 
-            usage_resp.raise_for_status()
-            detail_resp.raise_for_status()
+            # Wait for API responses (max 15s)
+            for _ in range(30):
+                if "usage" in captured and "detail" in captured:
+                    break
+                await asyncio.sleep(0.5)
 
-            usage_data = await usage_resp.json()
-            detail_data = await detail_resp.json()
+            if "usage" not in captured or "detail" not in captured:
+                missing = []
+                if "usage" not in captured:
+                    missing.append("usage")
+                if "detail" not in captured:
+                    missing.append("detail")
+                return FetchResult(success=False, error=f"Timeout waiting for API responses: {missing}")
 
+            logger.info("Captured API data via response interception")
             return FetchResult(
                 success=True,
-                usage_data=usage_data,
-                detail_data=detail_data,
+                usage_data=captured["usage"],
+                detail_data=captured["detail"],
             )
         except Exception as e:
             logger.error("Fetch failed: %s", e)
             return FetchResult(success=False, error=str(e))
+        finally:
+            page.remove_listener("response", on_response)
+            await page.close()
 
     async def push_data(self, usage_data: dict, detail_data: dict) -> bool:
         """Push fetched data to ai-plan-insight."""
@@ -69,13 +105,7 @@ class MimoFetcher:
 
     @staticmethod
     def _build_payload(usage_data: dict, detail_data: dict) -> dict:
-        """Build a UsageResponse-compatible payload from raw API data.
-
-        MiMo API response structure:
-        - GET /tokenPlan/usage -> {"code": 0, "data": {"usage": {"items": [...]}}}
-        - GET /tokenPlan/detail -> {"code": 0, "data": {"planName": "...", ...}}
-        Each item in items has: {"name": "plan_total_token", "used": ..., "limit": ...}
-        """
+        """Build a UsageResponse-compatible payload from raw API data."""
         usage_root = (usage_data.get("data") or {}).get("usage") or {}
         detail_root = detail_data.get("data") or {}
 
