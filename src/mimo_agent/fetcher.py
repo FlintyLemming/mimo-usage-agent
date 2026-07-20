@@ -22,10 +22,12 @@ class MimoFetcher:
         context: BrowserContext,
         platform_url: str,
         push_url: str,
+        push_auth_secret: str = "",
     ):
         self._context = context
         self._platform_url = platform_url
         self._push_url = push_url
+        self._push_auth_secret = push_auth_secret
 
     async def fetch_data(self) -> FetchResult:
         """Fetch data by navigating to the console page and intercepting API responses."""
@@ -91,11 +93,29 @@ class MimoFetcher:
             await page.close()
 
     async def push_data(self, usage_data: dict, detail_data: dict) -> bool:
-        """Push fetched data to ai-plan-insight."""
+        """Push fetched data to ai-plan-insight via the v2 push endpoint."""
         payload = self._build_payload(usage_data, detail_data)
+        headers = {}
+        if self._push_auth_secret:
+            headers["Authorization"] = f"Bearer {self._push_auth_secret}"
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(self._push_url, json=payload)
+                resp = await client.post(self._push_url, json=payload, headers=headers)
+                if resp.status_code == 401:
+                    logger.warning(
+                        "Push unauthorized (401) - check PUSH_AUTH_SECRET matches "
+                        "ai-plan-insight v2 push_auth_secret"
+                    )
+                    return False
+                if resp.status_code == 404:
+                    logger.warning(
+                        "Push instance not found (404) - check PUSH_INSTANCE_ID is "
+                        "registered in config.v2.json as type=mimo_token_plan, mode=push"
+                    )
+                    return False
+                if resp.status_code == 503:
+                    logger.warning("Push rejected (503) - v2 is not available on the server")
+                    return False
                 resp.raise_for_status()
                 logger.info("Pushed data to %s (status=%d)", self._push_url, resp.status_code)
                 return True

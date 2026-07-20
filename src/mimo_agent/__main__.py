@@ -92,7 +92,8 @@ async def _agent_loop(context, cfg: Config, stop_event: asyncio.Event):
     fetcher = MimoFetcher(
         context=context,
         platform_url=cfg.mimo_platform_url,
-        push_url=cfg.push_target_url,
+        push_url=cfg.push_url,
+        push_auth_secret=cfg.push_auth_secret,
     )
     session_keeper = SessionKeeper(
         context=context,

@@ -54,7 +54,9 @@ services:
       - ./profile:/app/profile      # 持久化登录态，务必挂载
     shm_size: '2gb'
     environment:
-      - PUSH_TARGET_URL=http://your-server/api/push/mimo   # 数据推送目标
+      - PUSH_TARGET_URL=http://ai-plan-insight:8000   # ai-plan-insight 服务地址（不含路径）
+      - PUSH_INSTANCE_ID=mimo                          # config.v2.json 中注册的实例 id
+      - PUSH_AUTH_SECRET=your-secret-token             # 与 config.v2.json 的 push_auth_secret 一致
       - FETCH_INTERVAL=30          # 抓取间隔（秒）
       - SESSION_REFRESH_INTERVAL=10800  # 会话检查间隔（秒）
       - LOG_LEVEL=INFO
@@ -75,7 +77,9 @@ docker run -d \
   -p 6080:6080 \
   -v "$PWD/profile:/app/profile" \
   --shm-size 2gb \
-  -e PUSH_TARGET_URL=http://your-server/api/push/mimo \
+  -e PUSH_TARGET_URL=http://your-server:8000 \
+  -e PUSH_INSTANCE_ID=mimo \
+  -e PUSH_AUTH_SECRET=your-secret-token \
   -e FETCH_INTERVAL=30 \
   --restart unless-stopped \
   ghcr.io/flintylemming/mimo-usage-agent:latest
@@ -120,11 +124,25 @@ Captured detail data
 
 ## 配置项
 
-通过环境变量配置（见 `config.py`）：
+通过环境变量配置（见 `config.py`）。数据通过 **ai-plan-insight v2 推送接口** 上报：`POST {PUSH_TARGET_URL}/api/push/v2/{PUSH_INSTANCE_ID}`，并在请求头携带 `Authorization: Bearer {PUSH_AUTH_SECRET}`。
+
+> **前置条件**：目标 ai-plan-insight 服务需启用 v2，并在其 `config.v2.json` 中注册一个 `type=mimo_token_plan`、`mode=push` 的实例，实例 id 与 `PUSH_INSTANCE_ID` 一致，`push_auth_secret` 与 `PUSH_AUTH_SECRET` 一致。示例：
+>
+> ```json
+> {
+>   "providers": {
+>     "mimo": { "type": "mimo_token_plan", "mode": "push", "label": "主账号", "order": 30 }
+>   },
+>   "push_auth_secret": "your-secret-token",
+>   "enforce_push_auth": true
+> }
+> ```
 
 | 环境变量 | 默认值 | 说明 |
 |---------|--------|------|
-| `PUSH_TARGET_URL` | `http://ai-plan-insight:8000/api/push/mimo` | 抓取到的数据推送目标地址 |
+| `PUSH_TARGET_URL` | `http://ai-plan-insight:8000` | ai-plan-insight 服务地址（scheme+host+port，**不含路径**） |
+| `PUSH_INSTANCE_ID` | `mimo` | v2 实例 id，需与 `config.v2.json` 中注册的 `mimo_token_plan` push 实例一致 |
+| `PUSH_AUTH_SECRET` | _(空)_ | v2 推送鉴权 token，需与 `config.v2.json` 的 `push_auth_secret` 一致（启用 `enforce_push_auth` 时必填） |
 | `FETCH_INTERVAL` | `30` | 抓取数据的间隔（秒） |
 | `SESSION_REFRESH_INTERVAL` | `10800` | 检查会话存活的间隔（秒，默认 3 小时） |
 | `LOG_LEVEL` | `INFO` | 日志级别（`DEBUG`/`INFO`/`WARNING`/`ERROR`） |

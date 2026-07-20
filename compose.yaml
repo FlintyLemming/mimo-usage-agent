@@ -8,7 +8,9 @@ services:
     shm_size: '2gb'
     environment:
       - DISPLAY=:99
-      - PUSH_TARGET_URL=http://ai-plan-insight:8000/api/push/mimo
+      - PUSH_TARGET_URL=http://ai-plan-insight:8000   # ai-plan-insight 服务地址（不含路径）
+      - PUSH_INSTANCE_ID=mimo                          # config.v2.json 中注册的 mimo_token_plan push 实例 id
+      - PUSH_AUTH_SECRET=your-secret-token             # 与 config.v2.json 的 push_auth_secret 一致
       - FETCH_INTERVAL=30
       - SESSION_REFRESH_INTERVAL=10800
       - LOG_LEVEL=INFO
